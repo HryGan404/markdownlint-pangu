@@ -31,7 +31,7 @@ export async function runCheck(input: RunCheckInput): Promise<{ diagnostics: Dia
         rule: "pangu/structure-skipped",
         message:
           "Skipped spacing fixes for this block because they would change the Markdown structure",
-        severity: "error",
+        severity: "info",
         filePath: input.filePath,
         line: position.line,
         column: position.column,

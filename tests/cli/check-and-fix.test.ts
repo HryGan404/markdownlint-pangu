@@ -348,7 +348,8 @@ describe("CLI check/fix", () => {
     );
 
     expect(result.stdout).toBe(input);
-    expect(result.status).toBe(1);
+    // 跳过是提示信息，不算检查失败。
+    expect(result.status).toBe(0);
     expect(result.stderr).toContain("pangu/structure-skipped");
   });
 
@@ -451,8 +452,8 @@ describe("CLI check/fix", () => {
     expect(result.stderr).toBe("");
   });
 
-  it("does not write partially fixed files when recheck still fails", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "markdownlint-pangu-cli-no-partial-"));
+  it("writes the file when only unfixable diagnostics remain", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "markdownlint-pangu-cli-partial-"));
     const filePath = join(cwd, "PARTIAL.md");
     const original = "textREADME文本 \n";
 
@@ -464,9 +465,11 @@ describe("CLI check/fix", () => {
       spawnOptions,
     );
 
+    // MD041 无法自动修复，属于需要人工处理的问题，不该阻止
+    // 同文件里 MD009 已经完成的修复写回。
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("MD041");
-    expect(await readFile(filePath, "utf8")).toBe(original);
+    expect(await readFile(filePath, "utf8")).toBe("textREADME文本\n");
   });
 
   it.skipIf(process.platform === "win32")(

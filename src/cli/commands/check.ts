@@ -1,6 +1,7 @@
 import { formatJson } from "../../diagnostics/formatJson.js";
 import { formatText } from "../../diagnostics/formatText.js";
 import { mergeDiagnostics } from "../../diagnostics/mergeDiagnostics.js";
+import { isBlockingDiagnostic } from "../../diagnostics/types.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
 import { runCheck } from "../../engine/runCheck.js";
 import { loadMarkdownlintConfig } from "../../config/loadMarkdownlintConfig.js";
@@ -24,7 +25,7 @@ export async function runCheckCommand(input: CheckCommandInput): Promise<number>
     : await runCheckFromFiles(options, input.paths);
 
   writeDiagnostics(diagnostics, options, process.stdout);
-  return diagnostics.length > 0 ? 1 : 0;
+  return diagnostics.some(isBlockingDiagnostic) ? 1 : 0;
 }
 
 async function resolveOptions(cli: CliOptions): Promise<ResolvedOptions> {

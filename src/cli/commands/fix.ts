@@ -1,6 +1,7 @@
 import { formatJson } from "../../diagnostics/formatJson.js";
 import { formatText } from "../../diagnostics/formatText.js";
 import { mergeDiagnostics } from "../../diagnostics/mergeDiagnostics.js";
+import { blocksFix, isBlockingDiagnostic } from "../../diagnostics/types.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
 import { loadMarkdownlintConfig } from "../../config/loadMarkdownlintConfig.js";
 import { loadPanguConfig } from "../../config/loadPanguConfig.js";
@@ -23,7 +24,7 @@ export async function runFixCommand(input: FixCommandInput): Promise<number> {
     ? await runFixFromStdin(options, input.paths)
     : await runFixFromFiles(options, input.paths);
 
-  return diagnostics.length > 0 ? 1 : 0;
+  return diagnostics.some(isBlockingDiagnostic) ? 1 : 0;
 }
 
 async function resolveOptions(cli: CliOptions): Promise<ResolvedOptions> {
@@ -81,7 +82,10 @@ async function runFixFromFiles(options: ResolvedOptions, patterns: string[]): Pr
       options,
     });
 
-    if (result.recheckDiagnostics.length === 0 && result.fixedContent !== content) {
+    // 提示级别（例如被逐块闸门跳过的段落）不阻止写回：其余块已修好。
+    // 但仍存在无法自动修复的错误级别诊断时保持原文件不动。
+    const blocked = result.recheckDiagnostics.some(blocksFix);
+    if (!blocked && result.fixedContent !== content) {
       await writeUtf8(filePath, result.fixedContent);
     }
 
