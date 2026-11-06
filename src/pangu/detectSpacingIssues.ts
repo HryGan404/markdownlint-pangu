@@ -608,6 +608,8 @@ function collectMatchedParenthesisGroups(text: string): Array<[number, number]> 
     }
   }
 
+  // 按起点升序，isInsideAnyGroup 才能安全地提前 break。
+  groups.sort((left, right) => left[0] - right[0]);
   return groups;
 }
 
