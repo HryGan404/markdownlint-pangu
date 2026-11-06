@@ -1,0 +1,61 @@
+{
+  "name": "markdownlint-pangu",
+  "version": "1.0.0",
+  "description": "CLI wrapper that combines markdownlint with safe pangu spacing for Markdown.",
+  "type": "module",
+  "bin": {
+    "markdownlint-pangu": "dist/cli/index.js"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.json",
+    "test": "npm run build && vitest run",
+    "check": "npm run test",
+    "prepublishOnly": "npm run test"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "markdownlint",
+    "pangu",
+    "markdown",
+    "cli",
+    "lint"
+  ],
+  "author": "HryGan404",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HryGan404/markdownlint-pangu.git"
+  },
+  "homepage": "https://github.com/HryGan404/markdownlint-pangu#readme",
+  "bugs": {
+    "url": "https://github.com/HryGan404/markdownlint-pangu/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "commander": "^14.0.0",
+    "fast-glob": "^3.3.3",
+    "markdownlint": "^0.40.0",
+    "mdast-util-from-markdown": "^2.0.3",
+    "mdast-util-frontmatter": "^2.0.1",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-math": "^3.0.0",
+    "micromark-extension-frontmatter": "^2.0.0",
+    "micromark-extension-gfm": "^3.0.0",
+    "micromark-extension-math": "^3.1.0",
+    "pangu": "^7.2.1",
+    "unist-util-visit": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}
