@@ -13,6 +13,42 @@ function makeTempDir(): Promise<string> {
 }
 
 describe("mergeOptions", () => {
+  it("prefers CLI options over config file values", async () => {
+    const cwd = await makeTempDir();
+    const configPath = join(cwd, ".markdownlint-pangu.json");
+
+    await writeFile(
+      configPath,
+      JSON.stringify(
+        {
+          pangu: {
+            enabled: true,
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    const fileConfig = await loadPanguConfig(configPath);
+    const merged = mergeOptions({
+      command: "check",
+      cwd,
+      cli: {
+        format: "json",
+        panguOff: true,
+      },
+      markdownlintConfig: {},
+      panguConfig: fileConfig,
+    });
+
+    expect(merged.command).toBe("check");
+    expect(merged.output.format).toBe("json");
+    expect(merged.pangu).toEqual({
+      enabled: false,
+    });
+  });
+
   it("discovers default .markdownlint-pangu.json", async () => {
     const cwd = await makeTempDir();
     const configPath = join(cwd, ".markdownlint-pangu.json");

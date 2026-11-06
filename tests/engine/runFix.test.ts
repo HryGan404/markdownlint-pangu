@@ -54,8 +54,16 @@ describe("runFix", () => {
       }),
     }));
 
+
     vi.doMock("../../src/markdown/safeRanges.js", () => ({
       collectSpacingRanges: vi.fn(() => [{ start: 0, end: 1, blocked: [] }]),
+    }));
+
+    vi.doMock("../../src/markdown/structureGate.js", () => ({
+      gatePatchesByStructure: vi.fn((_content: string, patches: unknown[]) => ({
+        kept: patches,
+        skippedBlocks: [],
+      })),
     }));
 
     vi.doMock("../../src/markdown/applyRangePatches.js", () => ({

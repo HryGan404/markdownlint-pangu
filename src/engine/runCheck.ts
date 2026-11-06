@@ -3,7 +3,7 @@ import { mergeDiagnostics } from "../diagnostics/mergeDiagnostics.js";
 import { normalizeMarkdownlintResults } from "../lint/normalizeMarkdownlintResults.js";
 import { runMarkdownlint } from "../lint/runMarkdownlint.js";
 import { collectSpacingRanges } from "../markdown/safeRanges.js";
-import { applyRangePatches } from "../markdown/applyRangePatches.js";
+import { gatePatchesByStructure } from "../markdown/structureGate.js";
 import { buildMaskedSpacingPatchesWithDiagnostics } from "../pangu/buildSpacingPatches.js";
 import type { ResolvedOptions } from "../shared/types.js";
 
@@ -17,19 +17,29 @@ export async function runCheck(input: RunCheckInput): Promise<{ diagnostics: Dia
   const diagnostics: Diagnostic[] = [];
 
   if (input.options.pangu.enabled) {
-    // 消融：不再支持 ignorePatterns / ignoreBlocks，与原生 pangu 一致。
     const ranges = collectSpacingRanges(input.content);
     const patches = buildMaskedSpacingPatchesWithDiagnostics(input.content, ranges);
-    const fixedContent = applyRangePatches(
-      input.content,
-      patches.map(({ start, end, text }) => ({ start, end, text })),
-    );
-    // 消融：不再做结构等价性校验，pangu 的结果直接采用。
-    const structuralPatches = patches;
+    const { kept, skippedBlocks } = gatePatchesByStructure(input.content, patches);
 
     const lineStarts = collectLineStarts(input.content);
 
-    for (const patch of structuralPatches) {
+    for (const block of skippedBlocks) {
+      const first = block[0]!;
+      const position = offsetToLineColumn(lineStarts, first.diagnosticOffset);
+      diagnostics.push({
+        source: "pangu",
+        rule: "pangu/structure-skipped",
+        message:
+          "Skipped spacing fixes for this block because they would change the Markdown structure",
+        severity: "error",
+        filePath: input.filePath,
+        line: position.line,
+        column: position.column,
+        fixable: false,
+      });
+    }
+
+    for (const patch of kept) {
       const position = offsetToLineColumn(lineStarts, patch.diagnosticOffset);
       diagnostics.push({
         source: "pangu",

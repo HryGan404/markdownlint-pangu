@@ -101,12 +101,13 @@ describe("CLI check/fix", () => {
 
     const withRules = spawnSync(
       "node",
-      ["dist/cli/index.js", "check", "--pangu-off", "--rules", "MD041", filePath],
+      ["dist/cli/index.js", "check", "--pangu-off", "--enable", "MD041", filePath],
       spawnOptions,
     );
 
-    expect(withRules.status).toBe(0);
-    expect(withRules.stdout).not.toContain("MD009");
+    // 叠加语义：启用 MD041 不会关闭其他规则，MD009 仍然报出。
+    expect(withRules.status).toBe(1);
+    expect(withRules.stdout).toContain("MD009");
   });
 
   it.each(["MD013", "line-length", "line_length"])(
@@ -140,7 +141,7 @@ describe("CLI check/fix", () => {
     },
   );
 
-  it("lets --rules override an explicit false config value", async () => {
+  it("keeps an explicit false config value when the rule is enabled", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "markdownlint-pangu-cli-rules-false-"));
     const filePath = join(cwd, "RULES_FALSE.md");
     const configPath = join(cwd, "config.json");
@@ -156,18 +157,19 @@ describe("CLI check/fix", () => {
         "--pangu-off",
         "--config",
         configPath,
-        "--rules",
+        "--enable",
         "MD013",
         filePath,
       ],
       spawnOptions,
     );
 
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain("MD013");
+    // 叠加语义尊重用户显式配置：--enable 不会把显式 false 翻回 true。
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain("MD013");
   });
 
-  it("applies markdownlint line length by default", async () => {
+  it("ignores markdownlint line length by default", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "markdownlint-pangu-cli-line-length-"));
     const filePath = join(cwd, "LINE_LENGTH.md");
 
@@ -179,8 +181,8 @@ describe("CLI check/fix", () => {
       spawnOptions,
     );
 
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain("MD013");
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain("MD013");
   });
 
   it("allows markdownlint line length when explicitly selected", async () => {
@@ -267,9 +269,9 @@ describe("CLI check/fix", () => {
     expect(result.stderr).toBe("");
   });
 
-  it("mangles emphasis delimiters like native pangu during fix --stdin", () => {
+  it("keeps technical brackets and emphasis delimiters intact during fix --stdin", () => {
     const input = "# 标题\n\nHTTP (S)和HTTP(S)协议\n\n**原文事实：**团队\n";
-    const expected = "# 标题\n\nHTTP (S) 和 HTTP (S) 协议\n\n**原文事实：** 团队\n";
+    const expected = "# 标题\n\nHTTP (S) 和 HTTP(S) 协议\n\n**原文事实：**团队\n";
 
     const fix = spawnSync(
       "node",
@@ -277,15 +279,22 @@ describe("CLI check/fix", () => {
       { ...spawnOptions, input },
     );
 
-    // 消融后不再幂等：修完仍有 pangu 诊断，退出码为 1。
-    expect(fix.status).toBe(1);
+    expect(fix.status).toBe(0);
     expect(fix.stdout).toBe(expected);
-    expect(fix.stderr).toContain("pangu/spacing");
+    expect(fix.stderr).toBe("");
+
+    const check = spawnSync(
+      "node",
+      ["dist/cli/index.js", "check", "--stdin", "--stdin-filepath", "README.md"],
+      { ...spawnOptions, input: expected },
+    );
+
+    expect(check.status).toBe(0);
+    expect(check.stdout).toBe("");
   });
 
   it("does not rewrite URLs in angle autolinks", () => {
     const input = "# 标题\n\n<https://example.com/中文ABC>\n";
-    const expected = "# 标题\n\n<<https://example.com/中文> ABC>\n";
     const result = spawnSync(
       "node",
       ["dist/cli/index.js", "fix", "--stdin", "--stdin-filepath", "README.md"],
@@ -293,14 +302,17 @@ describe("CLI check/fix", () => {
     );
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe(expected);
+    expect(result.stdout).toBe(input);
     expect(result.stderr).toBe("");
   });
 
   it.each([
-    ["bare URLs", "访问https://e.test/path?x=中文ABC\n", "访问 https://e.test/path?x = 中文 ABC\n"],
-    ["block-changing paragraph continuations", "中文ABC\n-中\n", "中文 ABC\n- 中\n"],
-  ])("now rewrites %s like native pangu", (_label, input, expected) => {
+    ["bare URLs", "访问https://e.test/path?x=中文ABC\n"],
+    ["footnote definitions", "正文[^1]\n\n[^1]: 脚注Footnote文本\n"],
+    ["link label syntax", "[**中文ABC**](u)\n"],
+    ["image alt syntax", "![中文`ABC`测试](u)\n"],
+    ["inline link boundaries", "# 标题\n\n中文[English](https://example.com)测试\n"],
+  ])("leaves %s unchanged", (_label, input) => {
     const result = spawnSync(
       "node",
       [
@@ -315,15 +327,13 @@ describe("CLI check/fix", () => {
     );
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe(expected);
+    expect(result.stdout).toBe(input);
     expect(result.stderr).toBe("");
   });
 
-  it.each([
-    ["footnote definitions", "正文[^1]\n\n[^1]: 脚注Footnote文本\n", "正文 [^1]\n\n[^1]: 脚注 Footnote 文本\n"],
-    ["link label syntax", "[**中文ABC**](u)\n", "[** 中文 ABC**](u)\n"],
-    ["image alt syntax", "![中文`ABC`测试](u)\n", "![中文 `ABC` 测试](u)\n"],
-  ])("now rewrites %s like native pangu", (_label, input, expected) => {
+  it("skips block-changing paragraphs and reports the skip", () => {
+    const input = "中文ABC\n-中\n";
+
     const result = spawnSync(
       "node",
       [
@@ -337,23 +347,34 @@ describe("CLI check/fix", () => {
       { ...spawnOptions, input },
     );
 
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe(expected);
-    expect(result.stderr).toBe("");
+    expect(result.stdout).toBe(input);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("pangu/structure-skipped");
   });
 
-  it("spaces text around inline links without entering the link syntax", () => {
-    const input = "# 标题\n\n中文[English](https://example.com)测试\n";
-    const expected = "# 标题\n\n中文 [English](https://example.com) 测试\n";
-    const result = spawnSync(
+  it("still spaces CJK and Latin text inside an inline link label", () => {
+    const input = "# 标题\n\n中文[中文English](https://example.com)测试\n";
+    const expected = "# 标题\n\n中文[中文 English](https://example.com)测试\n";
+
+    const fix = spawnSync(
       "node",
       ["dist/cli/index.js", "fix", "--stdin", "--stdin-filepath", "README.md"],
       { ...spawnOptions, input },
     );
 
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe(expected);
-    expect(result.stderr).toBe("");
+    expect(fix.status).toBe(0);
+    expect(fix.stdout).toBe(expected);
+    expect(fix.stderr).toBe("");
+
+    const check = spawnSync(
+      "node",
+      ["dist/cli/index.js", "check", "--stdin", "--stdin-filepath", "README.md"],
+      { ...spawnOptions, input: fix.stdout },
+    );
+
+    expect(check.status).toBe(0);
+    expect(check.stdout).toBe("");
+    expect(check.stderr).toBe("");
   });
 
   it("preserves quotes around inline links and is idempotent", () => {
@@ -365,7 +386,7 @@ describe("CLI check/fix", () => {
     );
 
     expect(fix.status).toBe(0);
-    expect(fix.stdout).toBe("# 标题\n\n前面 “[English](https://example.com)” 后面\n");
+    expect(fix.stdout).toBe(input);
     expect(fix.stderr).toBe("");
 
     const check = spawnSync(
@@ -393,7 +414,7 @@ describe("CLI check/fix", () => {
       "",
       "![图片 [AltText] 文本](u)",
       "",
-      '![x<span data-x="中文 ABC">y</span>](u)',
+      '![x<span data-x="中文ABC">y</span>](u)',
       "",
     ].join("\n");
     const result = spawnSync(
@@ -426,7 +447,7 @@ describe("CLI check/fix", () => {
     );
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe("# 标题\n\n中文 & amp;ABC\n\n中文 \\|English\n");
+    expect(result.stdout).toBe(input);
     expect(result.stderr).toBe("");
   });
 
@@ -548,5 +569,41 @@ describe("CLI check/fix", () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("textREADME文本\n");
     expect(result.stderr).toContain("MD041");
+  });
+});
+
+describe("spacing regression matrix", () => {
+  const cases: Array<[string, string, string]> = [
+    ["inline link untouched", "中文[文字](u)测试", "中文[文字](u)测试"],
+    ["strong markers untouched", "中文**ABC**测试", "中文**ABC**测试"],
+    ["emphasis markers untouched", "中文*ABC*测试", "中文*ABC*测试"],
+    ["literal double asterisk untouched", "**原文事实：**团队", "**原文事实：**团队"],
+    ["slash kept compact", "这是A/B测试", "这是 A/B 测试"],
+    ["compact paren kept compact", "HTTP(S)协议", "HTTP(S) 协议"],
+    ["paired quotes untouched", "前面“quoted”后面", "前面“quoted”后面"],
+    ["ampersand kept compact", "R&B音乐", "R&B 音乐"],
+    ["CJK ampersand still spaced", "中文&文字", "中文 & 文字"],
+    ["nested paren interior untouched", "中文(A(B)C)文字", "中文 (A(B)C) 文字"],
+    ["nested paren group", "A(B(C))测试", "A(B(C)) 测试"],
+    ["paren then Latin still spaced", "HTTP(S)API测试", "HTTP(S) API 测试"],
+    ["cjk slash kept", "和/或", "和/或"],
+  ];
+
+  it.each(cases)("%s", (_label, input, expected) => {
+    const fix = spawnSync(
+      "node",
+      ["dist/cli/index.js", "fix", "--stdin", "--stdin-filepath", "README.md", "--markdownlint-off"],
+      { ...spawnOptions, input },
+    );
+
+    expect(fix.stdout).toBe(expected);
+
+    const second = spawnSync(
+      "node",
+      ["dist/cli/index.js", "fix", "--stdin", "--stdin-filepath", "README.md", "--markdownlint-off"],
+      { ...spawnOptions, input: fix.stdout },
+    );
+
+    expect(second.stdout).toBe(fix.stdout);
   });
 });

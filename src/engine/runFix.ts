@@ -4,6 +4,7 @@ import { runCheck } from "./runCheck.js";
 import { runMarkdownlint } from "../lint/runMarkdownlint.js";
 import { applyRangePatches } from "../markdown/applyRangePatches.js";
 import { collectSpacingRanges } from "../markdown/safeRanges.js";
+import { gatePatchesByStructure } from "../markdown/structureGate.js";
 import { buildMaskedSpacingPatchesWithDiagnostics } from "../pangu/buildSpacingPatches.js";
 import type { ResolvedOptions } from "../shared/types.js";
 
@@ -20,15 +21,16 @@ interface RunFixResult {
 
 export async function runFix(input: RunFixInput): Promise<RunFixResult> {
   const spacingPatches = input.options.pangu.enabled
-    ? buildMaskedSpacingPatchesWithDiagnostics(
+    ? gatePatchesByStructure(
         input.content,
-        collectSpacingRanges(input.content),
-      ).map(({ start, end, text }) => ({ start, end, text }))
+        buildMaskedSpacingPatchesWithDiagnostics(
+          input.content,
+          collectSpacingRanges(input.content),
+        ),
+      ).kept
     : [];
 
-  const afterPanguCandidate = applyRangePatches(input.content, spacingPatches);
-  // 消融：不再做结构等价性校验，pangu 的结果直接采用。
-  const afterPangu = afterPanguCandidate;
+  const afterPangu = applyRangePatches(input.content, spacingPatches);
 
   let fixedContent = afterPangu;
   if (input.options.markdownlint.enabled) {

@@ -1,3 +1,9 @@
+/** 半开区间 [start, end)，单位是 UTF-16 code unit 偏移。 */
+export interface TextRange {
+  start: number;
+  end: number;
+}
+
 export type CommandName = "check" | "fix";
 export const OUTPUT_FORMATS = ["text", "json"] as const;
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];

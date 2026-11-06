@@ -16,6 +16,8 @@ function createCheckOptions() {
     },
     pangu: {
       enabled: true,
+      ignorePatterns: [],
+      ignoreBlocks: [],
     },
     output: {
       format: "text" as const,
@@ -50,15 +52,17 @@ describe("runCheck", () => {
       options: createCheckOptions(),
     });
 
-    // 消融后整篇文档是一个区间，pangu 诊断合并为一条（首个缺空格位置）。
     const panguDiagnostics = result.diagnostics.filter((item) => item.source === "pangu");
-    expect(panguDiagnostics).toHaveLength(1);
+    expect(panguDiagnostics).toHaveLength(2);
     expect(
       panguDiagnostics.map((item) => ({
         line: item.line,
         column: item.column,
       })),
-    ).toEqual([{ line: 1, column: 7 }]);
+    ).toEqual([
+      { line: 1, column: 7 },
+      { line: 3, column: 5 },
+    ]);
   });
 
   it("reports pangu diagnostics on the actual line in multi-line paragraphs", async () => {

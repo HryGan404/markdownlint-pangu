@@ -1,8 +1,8 @@
+import type { SpacingRange } from "../markdown/safeRanges.js";
+import type { TextRange } from "../shared/types.js";
 import { detectSpacingIssue } from "./detectSpacingIssues.js";
 
-export interface RangePatch {
-  start: number;
-  end: number;
+export interface RangePatch extends TextRange {
   text: string;
 }
 
@@ -10,19 +10,9 @@ export interface DiagnosableRangePatch extends RangePatch {
   diagnosticOffset: number;
 }
 
-export interface MaskedSpacingRange {
-  start: number;
-  end: number;
-  blocked: Array<{
-    start: number;
-    end: number;
-    allowInsertionAtBoundary?: boolean;
-  }>;
-}
-
 export function buildSpacingPatches(
   markdown: string,
-  ranges: Array<{ start: number; end: number }>,
+  ranges: TextRange[],
 ): RangePatch[] {
   return buildSpacingPatchesWithDiagnostics(markdown, ranges).map((patch) => ({
     start: patch.start,
@@ -33,7 +23,7 @@ export function buildSpacingPatches(
 
 export function buildSpacingPatchesWithDiagnostics(
   markdown: string,
-  ranges: Array<{ start: number; end: number }>,
+  ranges: TextRange[],
 ): DiagnosableRangePatch[] {
   const patches: DiagnosableRangePatch[] = [];
 
@@ -59,7 +49,7 @@ export function buildSpacingPatchesWithDiagnostics(
 
 export function buildMaskedSpacingPatchesWithDiagnostics(
   markdown: string,
-  ranges: MaskedSpacingRange[],
+  ranges: SpacingRange[],
 ): DiagnosableRangePatch[] {
   const patches: DiagnosableRangePatch[] = [];
 
@@ -91,14 +81,9 @@ export function buildMaskedSpacingPatchesWithDiagnostics(
 
 function isBlockedInsertion(
   offset: number,
-  blocked: MaskedSpacingRange["blocked"],
+  blocked: SpacingRange["blocked"],
 ): boolean {
-  return blocked.some((range) => {
-    if (range.allowInsertionAtBoundary) {
-      return offset > range.start && offset < range.end;
-    }
-    return offset >= range.start && offset <= range.end;
-  });
+  return blocked.some((range) => offset >= range.start && offset <= range.end);
 }
 
 function insertSpaces(text: string, insertions: number[]): string {

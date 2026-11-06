@@ -5,7 +5,7 @@
 - 用 `markdownlint` 检查常见 Markdown 格式问题
 - 用 `pangu` 检查和修复中英文之间缺少空格的问题
 
-当前处于消融状态：pangu 层直接调用 `pangu.spacingText()`，不划分安全区域，也不做语法保护与结构校验。
+它会尽量只修改普通正文，并保护 Markdown 语法与技术标识符不被拆开。
 
 ## 安装
 
@@ -87,25 +87,27 @@ cat README.md | markdownlint-pangu fix --stdin --stdin-filepath README.md > fixe
 markdownlint-pangu check --config path/to/.markdownlint.json README.md
 ```
 
-`MD013/line-length` 默认开启，与上游一致。要关闭它，可在 `.markdownlint.json` 里配置 `MD013: false`，或用 `--disable`：
+本工具默认关闭 `MD013/line-length`（行长度限制），因为按字符宽度衡量中文行并不合理。
+
+需要启用时，在 `.markdownlint.json` 里配置 `MD013`，或用 `--enable`：
 
 ```bash
-markdownlint-pangu check --pangu-off --disable MD013 README.md
+markdownlint-pangu check --pangu-off --enable MD013 README.md
 ```
 
-只启用指定 markdownlint 规则：
+额外启用指定规则（叠加，不影响其他规则）：
 
 ```bash
-markdownlint-pangu check --pangu-off --rules MD041,MD009 README.md
+markdownlint-pangu check --pangu-off --enable MD041,MD009 README.md
 ```
 
-禁用指定 markdownlint 规则：
+禁用指定规则：
 
 ```bash
 markdownlint-pangu check --pangu-off --disable MD009 README.md
 ```
 
-`--rules` 和 `--disable` 都使用逗号分隔，写在同一个参数里。
+`--enable` 和 `--disable` 都使用逗号分隔。`--enable` 与 markdownlint-cli 的同名选项一致：只打开指定规则，不会关闭其他规则；用户在配置里显式写下的 `false` 仍然优先。`--rules` 是 `--enable` 的别名。
 
 ## pangu 空格检查
 
@@ -121,14 +123,35 @@ pangu 功能默认开启，用于检查和修复中英文之间缺少空格，�
 这是 README 文件
 ```
 
-整篇文档会作为一个整体交给 `pangu.spacingText()`，与上游行为一致：
+默认会处理这些 Markdown 文本区域中的普通文字：
 
-- 不区分段落、标题、代码块、HTML、数学公式等结构
-- 不会跳过链接地址、图片 alt、front matter 或脚注定义
-- 不保留 `/`、紧凑括号、`**`、中文成对标点外侧的原始状态
-- 不校验修复前后的 Markdown AST 是否等价
+- 段落
+- 标题
+- 列表项
+- 引用块
+- 表格单元格文本
+- 链接文本（`[文字](url)` 的内容部分）
+- 图片 alt 文本
 
-上游 pangu 自身会跳过围栏代码块，这一点保持不变。
+默认不会处理这些区域：
+
+- fenced code block、inline code
+- URL / link destination，包括裸 URL、`www.` URL 和自动链接
+- HTML（含行内标签之间的文本）
+- front matter（目前仅识别 YAML `---`）
+- math block / inline math
+- definition / footnote 定义块（如 `[ref]: url`、`[^1]: ...`）
+
+如果补入空格会改变 Markdown AST 结构，**只有出问题的那个块会被跳过**，同文件其他段落照常修复。被跳过的块会产生一条 `pangu/structure-skipped` 诊断。
+
+此外，工具会保留这些技术写法不被拆开：
+
+- 斜杠：`这是A/B测试` → `这是 A/B 测试`，`和/或` 保持 `和/或`
+- 字母或数字夹住的紧凑括号：`HTTP(S)协议` → `HTTP(S) 协议`
+- 半角括号组内部不插空格：`中文(A(B)C)文字` → `中文 (A(B)C) 文字`；组外的 `HTTP(S)API测试` 仍是 `HTTP(S) API 测试`
+- `&` 两侧是 ASCII 字母数字：`R&B音乐` → `R&B 音乐`；`中文&文字` → `中文 & 文字`
+- 未转义的 `**` 在中文或全角标点前的字面边界
+- 中文成对标点外侧原本的空格：`前面“quoted”后面` 保持原样
 
 ### pangu 配置
 
@@ -154,18 +177,19 @@ markdownlint-pangu check --pangu-config path/to/.markdownlint-pangu.json README.
 
 ## 相对上游的默认差异
 
-当前处于消融状态：所有保护层都已移除，pangu 与 markdownlint 都按原生行为运行。
-
 ### markdownlint
 
 - 自动读取当前目录下的 `.markdownlint.json`。上游库不查找配置文件，需调用方传入。本工具只识别这一个文件名，不向上级目录搜索，也不读取 `.markdownlint.jsonc` / `.markdownlint.yaml` / `package.json`。`--config` 当前也只接受 JSON。
-- 新增 `--rules` 与 `--disable`：`--rules` 只启用指定规则，`--disable` 在其之后叠加 `false`，优先级更高。
-- 其余规则开关、触发条件与上游一致，`MD013` 默认开启。
+- 默认关闭 `MD013` / `line-length`。用户配置里写了该规则时以用户为准。
+- 新增 `--enable`（别名 `--rules`）与 `--disable`：前者叠加启用、不关闭其他规则，后者在其之后叠加 `false`。
+- 配置发现只认 `.markdownlint.json`，不读取 `.markdownlint.jsonc` / `.markdownlint.yaml` / `package.json`，`--config` 也只接受 JSON。
+- 其余规则的触发条件与上游一致。
 
 ### pangu
 
 - 默认开启，并可通过 `--pangu-off` 或 `.markdownlint-pangu.json` 的 `pangu.enabled: false` 关闭。
-- 直接把整篇文档交给 `pangu.spacingText()`，与上游输出一致：不做区域划分、不做语法保护、不做结构校验，也不支持忽略机制。
+- 只把「安全文本区域」交给 pangu，并对结果做语法保护与结构校验，细节见上文「pangu 空格检查」。
+- 结构校验按块进行：一段有风险不会拖累其他段落。
 
 ## CLI 选项
 
@@ -179,7 +203,7 @@ markdownlint-pangu check --pangu-config path/to/.markdownlint-pangu.json README.
 - `--quiet`：不输出诊断信息
 - `--stdin`：从标准输入读取 Markdown
 - `--stdin-filepath <path>`：stdin 模式下用于诊断定位与规则匹配的路径
-- `--rules <items>`：仅启用指定 markdownlint 规则，逗号分隔
+- `--enable <items>`：额外启用指定 markdownlint 规则，逗号分隔（`--rules` 是别名）
 - `--disable <items>`：禁用指定 markdownlint 规则，逗号分隔
 
 查看完整帮助：

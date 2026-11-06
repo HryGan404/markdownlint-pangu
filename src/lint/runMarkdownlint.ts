@@ -11,7 +11,12 @@ interface MarkdownlintRuleOptions {
   disable?: string[];
 }
 
-const DEFAULT_DISABLED_RULES: Array<{ name: string; aliases: string[] }> = [];
+const DEFAULT_DISABLED_RULES = [
+  {
+    name: "MD013",
+    aliases: ["line-length", "line_length"],
+  },
+];
 
 export async function runMarkdownlint(
   filePath: string,
@@ -36,10 +41,16 @@ function resolveMarkdownlintConfig(
   const rules = sanitizeRuleNames(ruleOptions.rules);
   const disable = sanitizeRuleNames(ruleOptions.disable);
 
-  const nextConfig: Record<string, unknown> =
-    rules.length > 0
-      ? buildRulesOnlyConfig(config, rules)
-      : withDefaultDisabledRules(config);
+  // 与 markdownlint-cli 的 --enable 一致：叠加启用，不关闭其他规则。
+  // 先应用 --enable，再注入默认关闭项，这样 --enable MD013 能覆盖默认的 false。
+  const nextConfig: Record<string, unknown> = { ...config };
+  applyEnabledRules(nextConfig, rules);
+
+  for (const rule of DEFAULT_DISABLED_RULES) {
+    if (!hasRuleConfig(config, rule.name, rule.aliases) && !hasRuleConfig(nextConfig, rule.name, rule.aliases)) {
+      nextConfig[rule.name] = false;
+    }
+  }
 
   for (const ruleName of disable) {
     const resolvedName = resolveMarkdownlintRuleName(ruleName);
@@ -73,34 +84,24 @@ function hasRuleConfig(
   return Object.keys(config).some((key) => names.has(key.toUpperCase()));
 }
 
-function buildRulesOnlyConfig(
+function applyEnabledRules(
   config: Record<string, unknown>,
   rules: string[],
-): Record<string, unknown> {
-  const nextConfig: Record<string, unknown> = {
-    default: false,
-  };
-
+): void {
   for (const ruleName of rules) {
     const configuredKey = resolveMarkdownlintConfigKey(config, ruleName);
     if (configuredKey !== undefined) {
       const configured = config[configuredKey];
-      const targetRuleNames = resolveMarkdownlintRuleName(ruleName);
-      for (const targetRuleName of targetRuleNames) {
-        nextConfig[targetRuleName] =
-          configured === false
-            ? true
-            : configured;
+      for (const targetRuleName of resolveMarkdownlintRuleName(ruleName)) {
+        config[targetRuleName] = configured;
       }
       continue;
     }
 
     for (const targetRuleName of resolveMarkdownlintRuleName(ruleName)) {
-      nextConfig[targetRuleName] = true;
+      config[targetRuleName] = true;
     }
   }
-
-  return nextConfig;
 }
 
 function sanitizeRuleNames(value?: string[]): string[] {

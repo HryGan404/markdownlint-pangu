@@ -81,6 +81,7 @@ interface CommanderCliOptions {
   quiet?: boolean;
   stdin?: boolean;
   stdinFilepath?: string;
+  enable?: string[];
   rules?: string[];
   disable?: string[];
 }
@@ -101,8 +102,13 @@ function addCommonOptions(command: Command): Command {
     .option("--stdin", "Read Markdown content from stdin")
     .option("--stdin-filepath <path>", "Virtual file path used for stdin input")
     .option(
+      "--enable <items>",
+      "Enable additional markdownlint rules (comma-separated)",
+      parseCommaSeparatedList,
+    )
+    .option(
       "--rules <items>",
-      "Only enable specified markdownlint rules (comma-separated)",
+      "Alias of --enable (comma-separated)",
       parseCommaSeparatedList,
     )
     .option(
@@ -122,7 +128,7 @@ function normalizeCliOptions(input: CommanderCliOptions): CliOptions {
     quiet: input.quiet,
     stdin: input.stdin,
     stdinFilepath: input.stdinFilepath,
-    rules: input.rules,
+    rules: input.enable ?? input.rules,
     disable: input.disable,
   };
 }

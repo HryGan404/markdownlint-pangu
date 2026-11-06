@@ -12,6 +12,8 @@ function options() {
     },
     pangu: {
       enabled: true,
+      ignorePatterns: [],
+      ignoreBlocks: [],
     },
     output: {
       format: "text" as const,
