@@ -5,7 +5,7 @@
 - 用 `markdownlint` 检查常见 Markdown 格式问题
 - 用 `pangu` 检查和修复中英文之间缺少空格的问题
 
-它会尽量只修改普通正文，避免误改代码块、行内代码、链接地址、HTML、数学公式等高风险内容。
+当前处于消融状态：pangu 层直接调用 `pangu.spacingText()`，不划分安全区域，也不做语法保护与结构校验。
 
 ## 安装
 
@@ -87,12 +87,10 @@ cat README.md | markdownlint-pangu fix --stdin --stdin-filepath README.md > fixe
 markdownlint-pangu check --config path/to/.markdownlint.json README.md
 ```
 
-本工具默认忽略 `MD013/line-length`，即 markdownlint 的行长度限制。
-
-重新启用行长度检查，可在 `.markdownlint.json` 里配置 `MD013` / `line-length`，或用 `--rules` 选择它：
+`MD013/line-length` 默认开启，与上游一致。要关闭它，可在 `.markdownlint.json` 里配置 `MD013: false`，或用 `--disable`：
 
 ```bash
-markdownlint-pangu check --pangu-off --rules MD013 README.md
+markdownlint-pangu check --pangu-off --disable MD013 README.md
 ```
 
 只启用指定 markdownlint 规则：
@@ -123,35 +121,14 @@ pangu 功能默认开启，用于检查和修复中英文之间缺少空格，�
 这是 README 文件
 ```
 
-默认会处理这些 Markdown 文本区域中的普通文字：
+整篇文档会作为一个整体交给 `pangu.spacingText()`，与上游行为一致：
 
-- 段落
-- 标题
-- 列表项
-- 引用块
-- 表格单元格文本
-- 链接文本（行内链接 `[文字](url)`；引用式链接 `[文字][ref]` 暂不处理）
-- 图片 alt 文本
+- 不区分段落、标题、代码块、HTML、数学公式等结构
+- 不会跳过链接地址、图片 alt、front matter 或脚注定义
+- 不保留 `/`、紧凑括号、`**`、中文成对标点外侧的原始状态
+- 不校验修复前后的 Markdown AST 是否等价
 
-默认不会处理这些区域：
-
-- fenced code block
-- inline code
-- URL / link destination，包括裸 URL、`www.` URL 和自动链接
-- HTML（含行内标签之间的文本）
-- front matter（目前仅识别 YAML `---`，不识别 TOML `+++`）
-- math block / inline math
-- definition / footnote 定义块（如 `[ref]: url`、`[^1]: ...`；行内脚注 `^[...]` 目前仍会被处理）
-- 链接文本和图片 alt 文本内的 inline code、math、emphasis、strong、delete 等语法节点
-
-如果补入空格会改变 Markdown AST 的块结构或语法节点结构，该组 pangu 修复会被安全跳过，不产生诊断。
-
-此外，工具会保留这些语法和标识符边界的原始状态：
-
-- `/` 周围原本的空格，例如 `A/B` 不会变成 `A / B`
-- 字母或数字直接夹住的单层紧凑括号，例如 `HTTP(S)` 不会变成 `HTTP (S)`；嵌套括号暂无整体保护
-- 未转义的 `**` 在中文或全角标点前的字面边界，避免 pangu 把 Markdown 标记当作拉丁符号
-- 中文成对标点外侧原本的空格，例如 `《》`、`（）`、`【】`、`「」`、`『』` 等
+上游 pangu 自身会跳过围栏代码块，这一点保持不变。
 
 ### pangu 配置
 
@@ -166,41 +143,29 @@ markdownlint-pangu check --pangu-config path/to/.markdownlint-pangu.json README.
 ```json
 {
   "pangu": {
-    "enabled": true,
-    "ignorePatterns": ["ProductName"],
-    "ignoreBlocks": ["DoNotTouchThisSentence"]
+    "enabled": true
   }
 }
 ```
 
 - `enabled: false`：关闭 pangu 空格检查和修复
-- `ignorePatterns`：跳过匹配到的片段，只处理同一段里的其他内容
-- `ignoreBlocks`：如果一个安全文本块里包含匹配内容，跳过整个文本块
 
-`ignorePatterns` 和 `ignoreBlocks` 当前都是普通字符串匹配，不是正则表达式。
-
-配置字段会进行结构校验；`enabled` 必须是布尔值，`ignorePatterns` 和 `ignoreBlocks` 必须是字符串数组。
+配置字段会进行结构校验；`enabled` 必须是布尔值。
 
 ## 相对上游的默认差异
 
-本工具相对上游调整过的默认行为如下，基线为直接调用 `markdownlint` 库与 `pangu.spacingText()`。
+当前处于消融状态：所有保护层都已移除，pangu 与 markdownlint 都按原生行为运行。
 
 ### markdownlint
 
-- 默认关闭 `MD013` / `line-length`（行长度限制）。上游库默认启用全部规则，本工具只在用户配置未提及该规则时才注入 `MD013: false`，别名 `line-length` / `line_length` 同样被识别。
 - 自动读取当前目录下的 `.markdownlint.json`。上游库不查找配置文件，需调用方传入。本工具只识别这一个文件名，不向上级目录搜索，也不读取 `.markdownlint.jsonc` / `.markdownlint.yaml` / `package.json`。`--config` 当前也只接受 JSON。
 - 新增 `--rules` 与 `--disable`：`--rules` 只启用指定规则，`--disable` 在其之后叠加 `false`，优先级更高。
+- 其余规则开关、触发条件与上游一致，`MD013` 默认开启。
 
 ### pangu
 
 - 默认开启，并可通过 `--pangu-off` 或 `.markdownlint-pangu.json` 的 `pangu.enabled: false` 关闭。
-- 新增 `ignorePatterns` 与 `ignoreBlocks` 忽略机制，细节见上文「pangu 配置」。
-- 只把「安全文本区域」交给 pangu 处理，具体范围见上文「pangu 空格检查」。
-- 围绕 `pangu.spacingText()` 做有界的语法保护与结果回调，细节见上文「pangu 空格检查」：
-  - 保留 `/` 周围原本的空格：如 `这是A/B测试`，上游会变成 `这是 A / B 测试`，本工具保持 `这是 A/B 测试`。
-  - 保留字母或数字直接夹住的单层紧凑括号：如 `HTTP(S)协议`，上游会变成 `HTTP (S) 协议`，本工具输出 `HTTP(S) 协议`；嵌套括号暂无整体保护。
-  - 保留未转义的 `**` 在 CJK 或全角标点前的一处字面边界，避免把 Markdown 标记当作普通拉丁符号；不保证任意含 `**` 的文本都保持 Markdown AST。单个 `*`、`_` 以及未形成该边界的符号仍按普通 pangu 规则处理。
-  - 保留中文成对标点外侧原本的空格：如 `前面“quoted”后面`，上游会变成 `前面 “quoted” 后面`，本工具保持原样。
+- 直接把整篇文档交给 `pangu.spacingText()`，与上游输出一致：不做区域划分、不做语法保护、不做结构校验，也不支持忽略机制。
 
 ## CLI 选项
 
