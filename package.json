@@ -11,7 +11,8 @@
     "build": "npm run clean && tsc -p tsconfig.json",
     "test": "npm run build && vitest run",
     "check": "npm run test",
-    "prepublishOnly": "npm run test"
+    "prepublishOnly": "npm run test",
+    "prepack": "npm run build"
   },
   "files": [
     "dist",
