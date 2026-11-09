@@ -46,9 +46,12 @@ export function detectSpacingIssue(text: string, start: number, end: number): Sp
     pairedPunctuationPlaceholders,
   );
   const afterAtoms = restoreLiteralAtoms(text, rawFixed);
-  const afterSlash = preserveOriginalSlashSpacing(text, afterAtoms);
+  const afterSlash = preserveTokenSpacing(text, afterAtoms, "/");
   const afterParens = preserveMatchedParenthesisInterior(text, afterSlash);
-  const fixed = preservePairedPunctuationEdges(text, afterParens);
+  const afterPunctuation = preserveFullwidthPunctuationSpacing(text, afterParens);
+  const afterImageLabels = insertImageLabelBoundaries(text, afterPunctuation);
+  const afterLinkLabels = preserveLinkLabelBoundaries(text, afterImageLabels);
+  const fixed = preservePairedPunctuationEdges(text, afterLinkLabels);
   if (fixed === text) {
     return null;
   }
@@ -506,20 +509,273 @@ function findPreviousUnprotectedDoubleAsterisk(
   return null;
 }
 
-function preserveOriginalSlashSpacing(original: string, fixed: string): string {
+/**
+ * 图片 `![alt](dest)` 的 `!` 对排版透明，但 pangu 不把 `!` 视为边界，
+ * 因此 `中文![English]` 里 `!` 前不会自动补空格，需要这里主动加上。
+ */
+function insertImageLabelBoundaries(original: string, fixed: string): string {
+  const links = collectLinkLabelSpans(original).filter((link) => {
+    return link.openIndex > 0 && original[link.openIndex] === "!";
+  });
+  if (links.length === 0) {
+    return fixed;
+  }
+
+  const insertions: number[] = [];
+  for (const link of links) {
+    const label = original.slice(link.labelStart, link.labelEnd);
+    if (label.length === 0) {
+      continue;
+    }
+
+    const before = original[link.openIndex - 1] ?? "";
+    const first = label[0]!;
+    const last = label[label.length - 1]!;
+    const after = original[link.end] ?? "";
+
+    // `!` 之前：左侧是中文且标签以拉丁字符开头时补空格。
+    if (
+      isCjkOrFullwidthPunctuation(before) &&
+      !isCjkOrFullwidthPunctuation(first) &&
+      original[link.openIndex - 1] !== " "
+    ) {
+      insertions.push(link.openIndex);
+    }
+
+    // `](dest)` 之后：标签以拉丁字符结尾且右侧是中文时补空格。
+    if (
+      isCjkOrFullwidthPunctuation(after) &&
+      !isCjkOrFullwidthPunctuation(last) &&
+      original[link.end] !== " "
+    ) {
+      insertions.push(link.end);
+    }
+  }
+
+  if (insertions.length === 0) {
+    return fixed;
+  }
+
+  // 与 pangu 已经产生的插入点合并（去重），避免只保留本函数的结果
+  // 而丢掉内部空格，也避免同一位置重复插入。
+  const merged = new Set(collectInsertionOffsets(original, fixed));
+  for (const insertion of insertions) {
+    merged.add(insertion);
+  }
+
+  return applyInsertionOffsets(original, [...merged]);
+}
+
+/**
+ * 行内链接的方括号对排版是透明的：`[` 和 `]` 不参与中英文边界判断，
+ * 由 `[]` 内外的实际文字决定要不要空格。
+ *
+ * - `中文[English](u)测试`   → `中文 [English](u) 测试`（两侧都要空格）
+ * - `中文[中文English](u)测试` → `中文[中文 English](u) 测试`（左侧中文不空格）
+ * - `中文[English中文](u)测试` → `中文 [English 中文](u)测试`（右侧中文不空格）
+ */
+function preserveLinkLabelBoundaries(original: string, fixed: string): string {
+  const insertions = collectInsertionOffsets(original, fixed);
+  if (insertions.length === 0) {
+    return fixed;
+  }
+
+  const links = collectLinkLabelSpans(original);
+  if (links.length === 0) {
+    return fixed;
+  }
+
+  const kept = insertions.filter((offset) => {
+    const link = findLinkForBoundary(links, offset);
+    if (!link) {
+      return true;
+    }
+
+    const label = original.slice(link.labelStart, link.labelEnd);
+    if (label.length === 0) {
+      return true;
+    }
+
+    const first = label[0]!;
+    const last = label[label.length - 1]!;
+
+    // 插入点在 `[` 之前：标签以拉丁字符开头时才补空格。
+    if (offset === link.openIndex) {
+      return !isCjkOrFullwidthPunctuation(first);
+    }
+
+    // 插入点在整个链接之后：标签以拉丁字符结尾时才补空格。
+    if (offset === link.end) {
+      return !isCjkOrFullwidthPunctuation(last);
+    }
+
+    return true;
+  });
+
+  return kept.length === insertions.length ? fixed : applyInsertionOffsets(original, kept);
+}
+
+interface LinkLabelSpan {
+  openIndex: number;
+  labelStart: number;
+  labelEnd: number;
+  /** 整个链接的结束偏移（`](dest)` 之后）。 */
+  end: number;
+}
+
+/**
+ * 收集 `[label](dest)` 与 `[label][ref]` 的方括号位置。
+ * 只处理内联链接形态，避免误伤普通方括号文本。
+ */
+function collectLinkLabelSpans(text: string): LinkLabelSpan[] {
+  const spans: LinkLabelSpan[] = [];
+  let index = 0;
+
+  while (index < text.length) {
+    const openIndex = text.indexOf("[", index);
+    if (openIndex === -1) {
+      break;
+    }
+
+    if (isEscaped(text, openIndex)) {
+      index = openIndex + 1;
+      continue;
+    }
+
+    const closeIndex = findMatchingBracket(text, openIndex);
+    if (closeIndex === -1) {
+      index = openIndex + 1;
+      continue;
+    }
+
+    const next = text[closeIndex + 1];
+    if (next !== "(" && next !== "[") {
+      index = closeIndex + 1;
+      continue;
+    }
+
+    // 图片 `![alt](dest)` 的边界在 `!` 之前，把起点左移一位。
+    const boundaryIndex = openIndex > 0 && text[openIndex - 1] === "!" && !isEscaped(text, openIndex - 1)
+      ? openIndex - 1
+      : openIndex;
+
+    const linkEnd = next === "(" ? findDestinationEnd(text, closeIndex + 1) : findReferenceEnd(text, closeIndex + 1);
+
+    spans.push({
+      openIndex: boundaryIndex,
+      labelStart: openIndex + 1,
+      labelEnd: closeIndex,
+      end: linkEnd,
+    });
+    index = linkEnd;
+  }
+
+  return spans;
+}
+
+function findMatchingBracket(text: string, openIndex: number): number {
+  let depth = 0;
+  for (let index = openIndex; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (char === "[") {
+      depth += 1;
+    } else if (char === "]") {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+
+  return -1;
+}
+
+/**
+ * 从 `[ref]` 的 `[` 开始找到配对的 `]`，返回其后一位偏移；
+ * 引用式链接的结束位置在整个 `[label][ref]` 之后。
+ */
+function findReferenceEnd(text: string, openBracketIndex: number): number {
+  const closeIndex = findMatchingBracket(text, openBracketIndex);
+  return closeIndex === -1 ? openBracketIndex + 1 : closeIndex + 1;
+}
+
+/** 从 `(` 开始找到配对的 `)`，返回其后一位偏移。 */
+function findDestinationEnd(text: string, openParenIndex: number): number {
+  let depth = 0;
+  for (let index = openParenIndex; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return index + 1;
+      }
+    }
+  }
+
+  return openParenIndex + 1;
+}
+
+function findLinkForBoundary(links: LinkLabelSpan[], offset: number): LinkLabelSpan | null {
+  for (const link of links) {
+    if (offset === link.openIndex || offset === link.end) {
+      return link;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 破折号 `——` 与省略号 `……` 是全角标点，字符本身已自带视觉间距，
+ * 按中文排版规范不需要再补半角空格。
+ *
+ * pangu 把它们当成普通符号，会在两侧补空格（`三件事——公平` →
+ * `三件事 —— 公平`），属于误报。这里把每个标点两侧的原始空格状态还原。
+ */
+function preserveFullwidthPunctuationSpacing(original: string, fixed: string): string {
+  let normalized = fixed;
+
+  for (const mark of FULLWIDTH_SPACING_PUNCTUATION) {
+    normalized = preserveTokenSpacing(original, normalized, mark);
+  }
+
+  return normalized;
+}
+
+/**
+ * 需要还原原始间距的全角标点。破折号可能单用（`—`）也可能连用（`——`、
+ * `———`），省略号同理。各长度独立还原，顺序不影响结果。
+ */
+const FULLWIDTH_SPACING_PUNCTUATION = ["———", "——", "—", "……"];
+
+/**
+ * 把 `fixed` 中每一处 `token` 连同其两侧的空格，替换为 `original` 中
+ * 对应位置的原样文本。按出现顺序逐处对齐。
+ */
+function preserveTokenSpacing(original: string, fixed: string, token: string): string {
   let nextOriginalSearchIndex = 0;
   let nextFixedSearchIndex = 0;
   let normalized = fixed;
 
   while (true) {
-    const originalSlashIndex = original.indexOf("/", nextOriginalSearchIndex);
-    const fixedSlashIndex = normalized.indexOf("/", nextFixedSearchIndex);
-    if (originalSlashIndex === -1 || fixedSlashIndex === -1) {
+    const originalIndex = original.indexOf(token, nextOriginalSearchIndex);
+    const fixedIndex = normalized.indexOf(token, nextFixedSearchIndex);
+    if (originalIndex === -1 || fixedIndex === -1) {
       return normalized;
     }
 
-    const originalSpan = getSlashSpacingSpan(original, originalSlashIndex);
-    const fixedSpan = getSlashSpacingSpan(normalized, fixedSlashIndex);
+    const originalSpan = getTokenSpacingSpan(original, originalIndex, token.length);
+    const fixedSpan = getTokenSpacingSpan(normalized, fixedIndex, token.length);
     const replacement = original.slice(originalSpan.start, originalSpan.end);
 
     normalized =
@@ -527,17 +783,14 @@ function preserveOriginalSlashSpacing(original: string, fixed: string): string {
       replacement +
       normalized.slice(fixedSpan.end);
 
-    nextOriginalSearchIndex = originalSlashIndex + 1;
+    nextOriginalSearchIndex = originalIndex + token.length;
     nextFixedSearchIndex = fixedSpan.start + replacement.length;
   }
 }
 
-function getSlashSpacingSpan(
-  value: string,
-  slashIndex: number,
-): TextRange {
-  let start = slashIndex;
-  let end = slashIndex + 1;
+function getTokenSpacingSpan(value: string, tokenIndex: number, tokenLength: number): TextRange {
+  let start = tokenIndex;
+  let end = tokenIndex + tokenLength;
 
   while (start > 0 && value[start - 1] === " ") {
     start -= 1;

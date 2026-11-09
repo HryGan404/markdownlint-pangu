@@ -291,20 +291,19 @@ describe("buildMaskedSpacingPatchesWithDiagnostics", () => {
     ]);
   }
 
-  it("blocks insertions that fall on inline link boundaries", () => {
+  it("treats square brackets as transparent for spacing", () => {
     const ranges = collectSpacingRanges(markdown);
 
-    expect(ranges).toEqual([
-      {
-        start: 0,
-        end: markdown.length,
-        blocked: [
-          { start: 2, end: 3 },
-          { start: 10, end: 32 },
-        ],
-      },
+    // `[` 与 `]` 本身及 destination 仍被屏蔽，但两侧的插入点已放开，
+    // 由标签首尾文字决定要不要空格。
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0]!.blocked).toEqual([
+      { start: 3, end: 3 },
+      { start: 10, end: 30 },
     ]);
-    expect(applyRangePatches(markdown, maskedPatches(ranges[0]!.blocked))).toBe(markdown);
+    expect(applyRangePatches(markdown, maskedPatches(ranges[0]!.blocked))).toBe(
+      "中文 [English](https://example.com) 测试",
+    );
   });
 
   it("still spaces the masked range when nothing is blocked", () => {

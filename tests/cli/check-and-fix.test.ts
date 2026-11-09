@@ -311,7 +311,6 @@ describe("CLI check/fix", () => {
     ["footnote definitions", "正文[^1]\n\n[^1]: 脚注Footnote文本\n"],
     ["link label syntax", "[**中文ABC**](u)\n"],
     ["image alt syntax", "![中文`ABC`测试](u)\n"],
-    ["inline link boundaries", "# 标题\n\n中文[English](https://example.com)测试\n"],
   ])("leaves %s unchanged", (_label, input) => {
     const result = spawnSync(
       "node",
@@ -353,9 +352,120 @@ describe("CLI check/fix", () => {
     expect(result.stderr).toContain("pangu/structure-skipped");
   });
 
+  it.each([
+    [
+      "Latin label",
+      "# 标题\n\n中文[English](https://example.com)测试\n",
+      "# 标题\n\n中文 [English](https://example.com) 测试\n",
+    ],
+    [
+      "CJK then Latin label",
+      "# 标题\n\n中文[中文English](https://example.com)测试\n",
+      "# 标题\n\n中文[中文 English](https://example.com) 测试\n",
+    ],
+    [
+      "Latin then CJK label",
+      "# 标题\n\n中文[English中文](https://example.com)测试\n",
+      "# 标题\n\n中文 [English 中文](https://example.com)测试\n",
+    ],
+    [
+      "CJK wrapped label",
+      "# 标题\n\n中文[中文English中文](https://example.com)测试\n",
+      "# 标题\n\n中文[中文 English 中文](https://example.com)测试\n",
+    ],
+  ])("treats square brackets as transparent: %s", (_label, input, expected) => {
+    const fix = spawnSync(
+      "node",
+      [
+        "dist/cli/index.js",
+        "fix",
+        "--stdin",
+        "--stdin-filepath",
+        "README.md",
+        "--markdownlint-off",
+      ],
+      { ...spawnOptions, input },
+    );
+
+    expect(fix.status).toBe(0);
+    expect(fix.stdout).toBe(expected);
+  });
+
+  it.each([
+    [
+      "Latin alt",
+      "中文![English](u)测试\n",
+      "中文 ![English](u) 测试\n",
+    ],
+    [
+      "CJK then Latin alt",
+      "中文![中文English](u)测试\n",
+      "中文![中文 English](u) 测试\n",
+    ],
+    [
+      "Latin then CJK alt",
+      "中文![English中文](u)测试\n",
+      "中文 ![English 中文](u)测试\n",
+    ],
+    [
+      "CJK wrapped alt",
+      "中文![中文English中文](u)测试\n",
+      "中文![中文 English 中文](u)测试\n",
+    ],
+  ])("treats image brackets as transparent: %s", (_label, input, expected) => {
+    const fix = spawnSync(
+      "node",
+      ["dist/cli/index.js", "fix", "--stdin", "--stdin-filepath", "README.md", "--markdownlint-off"],
+      { ...spawnOptions, input },
+    );
+
+    expect(fix.status).toBe(0);
+    expect(fix.stdout).toBe(expected);
+
+    const again = spawnSync(
+      "node",
+      ["dist/cli/index.js", "fix", "--stdin", "--stdin-filepath", "README.md", "--markdownlint-off"],
+      { ...spawnOptions, input: fix.stdout },
+    );
+
+    expect(again.stdout).toBe(expected);
+  });
+
+  it.each([
+    [
+      "CJK label",
+      "中文[文字][ref]测试\n\n[ref]: https://e.test\n",
+      "中文[文字][ref]测试\n\n[ref]: https://e.test\n",
+    ],
+    [
+      "Latin label",
+      "中文[English][ref]测试\n\n[ref]: https://e.test\n",
+      "中文 [English][ref] 测试\n\n[ref]: https://e.test\n",
+    ],
+    [
+      "CJK then Latin label",
+      "中文[中文English][ref]测试\n\n[ref]: https://e.test\n",
+      "中文[中文 English][ref] 测试\n\n[ref]: https://e.test\n",
+    ],
+    [
+      "Latin then CJK label",
+      "中文[English中文][ref]测试\n\n[ref]: https://e.test\n",
+      "中文 [English 中文][ref]测试\n\n[ref]: https://e.test\n",
+    ],
+  ])("treats reference link brackets as transparent: %s", (_label, input, expected) => {
+    const fix = spawnSync(
+      "node",
+      ["dist/cli/index.js", "fix", "--stdin", "--stdin-filepath", "README.md", "--markdownlint-off"],
+      { ...spawnOptions, input },
+    );
+
+    expect(fix.status).toBe(0);
+    expect(fix.stdout).toBe(expected);
+  });
+
   it("still spaces CJK and Latin text inside an inline link label", () => {
     const input = "# 标题\n\n中文[中文English](https://example.com)测试\n";
-    const expected = "# 标题\n\n中文[中文 English](https://example.com)测试\n";
+    const expected = "# 标题\n\n中文[中文 English](https://example.com) 测试\n";
 
     const fix = spawnSync(
       "node",
@@ -590,6 +700,16 @@ describe("spacing regression matrix", () => {
     ["nested paren group", "A(B(C))测试", "A(B(C)) 测试"],
     ["paren then Latin still spaced", "HTTP(S)API测试", "HTTP(S) API 测试"],
     ["cjk slash kept", "和/或", "和/或"],
+    ["em dash untouched", "三件事——公平", "三件事——公平"],
+    ["ellipsis untouched", "等等……然后", "等等……然后"],
+    ["em dash mixed", "中文——ABC", "中文——ABC"],
+    ["em dash with spaces kept", "三件事 —— 公平", "三件事 —— 公平"],
+    ["multiple em dashes", "甲——乙和丙——丁", "甲——乙和丙——丁"],
+    ["single em dash", "甲—乙", "甲—乙"],
+    ["single em dash plus latin", "中文—ABC", "中文—ABC"],
+    ["triple em dash", "甲———乙", "甲———乙"],
+    ["mixed dash lengths", "甲——乙和丙—丁", "甲——乙和丙—丁"],
+    ["dash and ellipsis mixed", "甲……乙—丙", "甲……乙—丙"],
   ];
 
   it.each(cases)("%s", (_label, input, expected) => {

@@ -122,13 +122,17 @@ function collectBlockedRanges(
     const imageRange = nodeSpan(node);
     const altRange = imageRange ? extractImageAltRange(markdown, node) : null;
     if (imageRange) {
-      ranges.push({ start: imageRange.start, end: imageRange.start + 2 });
+      // `![` 对排版同样透明：`!` 之前的插入点交给 detectSpacingIssues
+      // 按 alt 首尾文字判断，这里只屏蔽 `![` 两个字符本身。
+      ranges.push({ start: imageRange.start + 2, end: imageRange.start + 2 });
       if (altRange) {
         ranges.push(...collectProtectedInlineRangesInImageAlt(markdown, altRange));
         ranges.push(...collectHtmlDeniedRangesInImageAlt(markdown.slice(altRange.start, altRange.end), altRange.start));
+        // 只屏蔽 `]` 到 `)` 之间的 destination，尾部边界留给
+        // detectSpacingIssues 判断（与链接保持一致）。
         const suffixStart = altRange.end + 1;
-        if (suffixStart < imageRange.end) {
-          ranges.push({ start: suffixStart, end: imageRange.end });
+        if (suffixStart < imageRange.end - 1) {
+          ranges.push({ start: suffixStart, end: imageRange.end - 1 });
         }
       } else {
         ranges.push({ start: imageRange.start + 2, end: imageRange.end });
@@ -152,8 +156,35 @@ function collectBlockedRanges(
           ranges.push(linkChildSpan);
         }
       }
-      ranges.push({ start: span.start, end: childSpan.start });
-      ranges.push({ start: childSpan.end, end: span.end });
+      // 方括号对排版透明：`[` 前与 `](dest)` 后的插入点交给
+      // detectSpacingIssues 按标签首尾文字判断，这里不屏蔽。
+      // 只屏蔽方括号内侧与 destination，避免把空格插进语法结构里。
+      ranges.push({ start: span.start + 1, end: span.start + 1 });
+      if (childSpan.end + 1 < span.end) {
+        ranges.push({ start: childSpan.end, end: span.end - 2 });
+      }
+    } else if (span) {
+      ranges.push(span);
+    }
+    return;
+  }
+
+  if (node.type === "linkReference") {
+    // 引用式链接 `[label][ref]` 与内联链接一样，方括号对排版透明。
+    const span = nodeSpan(node);
+    const child = node.children[0];
+    const childSpan = child ? nodeSpan(child) : null;
+    if (span && childSpan) {
+      for (const linkChild of node.children) {
+        const linkChildSpan = nodeSpan(linkChild);
+        if (linkChildSpan && PROTECTED_INLINE_TYPES.has(linkChild.type)) {
+          ranges.push(linkChildSpan);
+        }
+      }
+      ranges.push({ start: span.start + 1, end: span.start + 1 });
+      if (childSpan.end + 1 < span.end) {
+        ranges.push({ start: childSpan.end, end: span.end - 1 });
+      }
     } else if (span) {
       ranges.push(span);
     }
@@ -161,7 +192,6 @@ function collectBlockedRanges(
   }
 
   if (
-    node.type === "linkReference" ||
     node.type === "inlineCode" ||
     node.type === "inlineMath" ||
     node.type === "footnoteReference"
