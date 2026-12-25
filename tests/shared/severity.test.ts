@@ -33,17 +33,4 @@ describe("diagnostic severity", () => {
     expect(blocksFix(diagnostic({ severity: "error", fixable: false }))).toBe(false);
     expect(blocksFix(diagnostic({ severity: "info", fixable: false }))).toBe(false);
   });
-
-  it("does not block writing for a skipped block", () => {
-    // pangu/structure-skipped 是提示，fix 仍应写回其它段落的修复。
-    expect(
-      blocksFix(
-        diagnostic({
-          rule: "pangu/structure-skipped",
-          severity: "info",
-          fixable: false,
-        }),
-      ),
-    ).toBe(false);
-  });
 });

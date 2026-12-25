@@ -1,0 +1,47 @@
+name: Upstream compatibility
+
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dependency: [markdownlint, pangu]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Compare the latest release with the lockfile
+        id: upstream
+        env:
+          PACKAGE: ${{ matrix.dependency }}
+        run: |
+          latest=$(npm view "$PACKAGE" version)
+          locked=$(node -p 'require("./package-lock.json").packages["node_modules/" + process.env.PACKAGE].version')
+          echo "$PACKAGE locked=$locked latest=$latest"
+          if [ "$latest" != "$locked" ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "version=$latest" >> "$GITHUB_OUTPUT"
+          fi
+      - run: npm ci --engine-strict
+        if: steps.upstream.outputs.version
+      - name: Upgrade only the selected engine
+        if: steps.upstream.outputs.version
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: npm install --no-save --ignore-scripts --engine-strict "${{ matrix.dependency }}@$VERSION"
+      - run: npm ls --depth=0 markdownlint pangu
+        if: steps.upstream.outputs.version
+      - run: npm test
+        if: steps.upstream.outputs.version

@@ -1,4 +1,4 @@
-import type { RangePatch } from "../pangu/buildSpacingPatches.js";
+import type { RangePatch } from "../shared/types.js";
 
 export function applyRangePatches(input: string, patches: RangePatch[]): string {
   for (const patch of patches) {

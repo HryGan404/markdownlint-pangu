@@ -3,9 +3,7 @@ import { applyFixes } from "markdownlint";
 import { runCheck } from "./runCheck.js";
 import { runMarkdownlint } from "../lint/runMarkdownlint.js";
 import { applyRangePatches } from "../markdown/applyRangePatches.js";
-import { collectSpacingRanges } from "../markdown/safeRanges.js";
-import { gatePatchesByStructure } from "../markdown/structureGate.js";
-import { buildMaskedSpacingPatchesWithDiagnostics } from "../pangu/buildSpacingPatches.js";
+import { buildSpacingPatches } from "../pangu/buildSpacingPatches.js";
 import type { ResolvedOptions } from "../shared/types.js";
 
 interface RunFixInput {
@@ -21,13 +19,7 @@ interface RunFixResult {
 
 export async function runFix(input: RunFixInput): Promise<RunFixResult> {
   const spacingPatches = input.options.pangu.enabled
-    ? gatePatchesByStructure(
-        input.content,
-        buildMaskedSpacingPatchesWithDiagnostics(
-          input.content,
-          collectSpacingRanges(input.content),
-        ),
-      ).kept
+    ? buildSpacingPatches(input.content)
     : [];
 
   const afterPangu = applyRangePatches(input.content, spacingPatches);

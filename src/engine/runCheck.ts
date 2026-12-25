@@ -2,9 +2,7 @@ import type { Diagnostic } from "../diagnostics/types.js";
 import { mergeDiagnostics } from "../diagnostics/mergeDiagnostics.js";
 import { normalizeMarkdownlintResults } from "../lint/normalizeMarkdownlintResults.js";
 import { runMarkdownlint } from "../lint/runMarkdownlint.js";
-import { collectSpacingRanges } from "../markdown/safeRanges.js";
-import { gatePatchesByStructure } from "../markdown/structureGate.js";
-import { buildMaskedSpacingPatchesWithDiagnostics } from "../pangu/buildSpacingPatches.js";
+import { buildSpacingPatches } from "../pangu/buildSpacingPatches.js";
 import type { ResolvedOptions } from "../shared/types.js";
 
 interface RunCheckInput {
@@ -17,34 +15,13 @@ export async function runCheck(input: RunCheckInput): Promise<{ diagnostics: Dia
   const diagnostics: Diagnostic[] = [];
 
   if (input.options.pangu.enabled) {
-    const ranges = collectSpacingRanges(input.content);
-    const patches = buildMaskedSpacingPatchesWithDiagnostics(input.content, ranges);
-    const { kept, skippedBlocks } = gatePatchesByStructure(input.content, patches);
-
     const lineStarts = collectLineStarts(input.content);
-
-    for (const block of skippedBlocks) {
-      const first = block[0]!;
-      const position = offsetToLineColumn(lineStarts, first.diagnosticOffset);
-      diagnostics.push({
-        source: "pangu",
-        rule: "pangu/structure-skipped",
-        message:
-          "Skipped spacing fixes for this block because they would change the Markdown structure",
-        severity: "info",
-        filePath: input.filePath,
-        line: position.line,
-        column: position.column,
-        fixable: false,
-      });
-    }
-
-    for (const patch of kept) {
+    for (const patch of buildSpacingPatches(input.content)) {
       const position = offsetToLineColumn(lineStarts, patch.diagnosticOffset);
       diagnostics.push({
         source: "pangu",
         rule: "pangu/spacing",
-        message: "Insert spacing between CJK and Latin text",
+        message: "Apply pangu spacing",
         severity: "error",
         filePath: input.filePath,
         line: position.line,

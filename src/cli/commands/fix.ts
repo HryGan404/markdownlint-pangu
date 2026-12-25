@@ -82,8 +82,7 @@ async function runFixFromFiles(options: ResolvedOptions, patterns: string[]): Pr
       options,
     });
 
-    // 提示级别（例如被逐块闸门跳过的段落）不阻止写回：其余块已修好。
-    // 但仍存在无法自动修复的错误级别诊断时保持原文件不动。
+    // 仍有可自动修复的诊断意味着修复未收敛，此时保留原文件。
     const blocked = result.recheckDiagnostics.some(blocksFix);
     if (!blocked && result.fixedContent !== content) {
       await writeUtf8(filePath, result.fixedContent);

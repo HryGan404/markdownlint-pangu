@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    # Keep each formatting engine in its own pull request.
+    groups:
+      other-dependencies:
+        patterns: ["*"]
+        exclude-patterns: ["markdownlint", "pangu"]

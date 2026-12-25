@@ -4,6 +4,14 @@ export interface TextRange {
   end: number;
 }
 
+export interface RangePatch extends TextRange {
+  text: string;
+}
+
+export interface DiagnosableRangePatch extends RangePatch {
+  diagnosticOffset: number;
+}
+
 export type CommandName = "check" | "fix";
 export const OUTPUT_FORMATS = ["text", "json"] as const;
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];

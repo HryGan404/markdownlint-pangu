@@ -48,22 +48,10 @@ describe("runFix", () => {
     const filePath = "tests/fixtures/markdown/check-input.md";
 
     vi.doMock("../../src/pangu/buildSpacingPatches.js", () => ({
-      buildMaskedSpacingPatchesWithDiagnostics: vi.fn(() => {
+      buildSpacingPatches: vi.fn(() => {
         callOrder.push("buildSpacingPatches");
         return [{ start: 0, end: 1, text: "A" }];
       }),
-    }));
-
-
-    vi.doMock("../../src/markdown/safeRanges.js", () => ({
-      collectSpacingRanges: vi.fn(() => [{ start: 0, end: 1, blocked: [] }]),
-    }));
-
-    vi.doMock("../../src/markdown/structureGate.js", () => ({
-      gatePatchesByStructure: vi.fn((_content: string, patches: unknown[]) => ({
-        kept: patches,
-        skippedBlocks: [],
-      })),
     }));
 
     vi.doMock("../../src/markdown/applyRangePatches.js", () => ({

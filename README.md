@@ -1,6 +1,6 @@
 # markdownlint-pangu
 
-CLI wrapper that combines markdownlint with safe pangu spacing for Markdown.
+CLI wrapper that combines markdownlint with pangu spacing for Markdown.
 
 Check Markdown conventions and spacing between Chinese and Latin text in
 one pass. Use `check` in CI and `fix` to edit files locally.
@@ -21,7 +21,7 @@ one pass. Use `check` in CI and `fix` to edit files locally.
 
 ### Dependencies
 
-Use Node.js 20 or later and npm.
+Use Node.js 22 or later and npm.
 
 ```sh
 npm install -g markdownlint-pangu
@@ -102,14 +102,24 @@ Markdownlint rules can still report issues in those regions.
 | Input | Output |
 | --- | --- |
 | `这是A/B测试` | `这是 A/B 测试` |
-| `HTTP(S)协议` | `HTTP(S) 协议` |
-| `中文(A(B)C)文字` | `中文 (A(B)C) 文字` |
+| `HTTP(S)协议` | `HTTP (S) 协议` |
+| `中文(A(B)C)文字` | `中文 (A (B) C) 文字` |
 | `R&B音乐` | `R&B 音乐` |
 | `中文&文字` | `中文 & 文字` |
 | `三件事——公平` | `三件事——公平` |
+| `等等……然后` | `等等…… 然后` |
+| `中文( ABC )测试` | `中文 ( ABC ) 测试` |
+| `中文[Git](u)指南` | `中文 [Git](u) 指南` |
 
-The formatter checks structure block by block. If a spacing edit could
-change Markdown structure, that block can be skipped while others proceed.
+Plain prose uses the output of `pangu.spaceText` directly, including
+changes to existing whitespace. Link labels and image descriptions share
+spacing context with adjacent prose. Spaces at their edges go outside the
+markup. Shortcut and collapsed references keep their original lookup keys.
+
+Review the diff before committing. Spacing can change the meaning of
+Markdown. For example, `-中` can become a list item (`- 中`), and
+`中文&amp;ABC` can become `中文 & amp;ABC`. The formatter no longer
+rejects changes that alter the parsed document structure.
 
 ## Exit status
 

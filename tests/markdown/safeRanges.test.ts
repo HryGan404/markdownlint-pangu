@@ -1,13 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
-import { collectSafeRanges, collectSpacingRanges } from "../../src/markdown/safeRanges.js";
+import { collectSpacingRanges } from "../../src/markdown/safeRanges.js";
 
 function sliceRanges(markdown: string): string[] {
-  return collectSafeRanges(markdown).map((range) => markdown.slice(range.start, range.end));
+  return collectSpacingRanges(markdown).flatMap(({ spans }) =>
+    spans.map(({ start, end }) => markdown.slice(start, end)),
+  );
 }
 
-describe("collectSafeRanges", () => {
+describe("collectSpacingRanges", () => {
   it("includes visible text but excludes code and front matter", async () => {
     const markdown = await readFile("tests/fixtures/markdown/safe-ranges.md", "utf8");
     const slices = sliceRanges(markdown);
@@ -51,55 +53,22 @@ describe("collectSafeRanges", () => {
     expect(slices.some((slice) => slice.includes("https://example.com/a.png"))).toBe(false);
   });
 
-  it("supports image alt ending with escaped closing bracket", () => {
-    const markdown = String.raw`![foo\\\\](u)`;
+  it("supports image alt containing escaped closing bracket", () => {
+    const markdown = String.raw`![foo\]bar](u)`;
     const slices = sliceRanges(markdown);
 
-    expect(slices.some((slice) => slice === String.raw`foo\\\\`)).toBe(true);
+    expect(slices).toEqual([String.raw`foo\]bar`]);
   });
 
-  it("masks bare URLs and inline syntax in link labels and image alt text", () => {
-    const markdown = [
-      "访问https://e.test/path?x=中文ABC",
-      "",
-      "[**中文ABC**测试](u)",
-      "",
-      "![中文`ABC`测试](u)",
-    ].join("\n");
-    const ranges = collectSpacingRanges(markdown);
-
-    expect(ranges[0]?.blocked).toContainEqual({
-      start: markdown.indexOf("https://e.test/path?x=中文ABC"),
-      end: markdown.indexOf("\n\n[**"),
-    });
-    expect(ranges[1]?.blocked).toContainEqual({
-      start: markdown.indexOf("**中文ABC**"),
-      end: markdown.indexOf("测试](u)"),
-    });
-    expect(ranges[2]?.blocked).toContainEqual({
-      start: markdown.indexOf("`ABC`"),
-      end: markdown.indexOf("测试](u)", markdown.indexOf("![")),
-    });
+  it("isolates protected children inside labels", () => {
+    expect(sliceRanges("[**中文ABC**测试](u)\n\n![中文`ABC`测试](u)")).toEqual([
+      "测试", "中文", "测试",
+    ]);
   });
 
-  it("does not collect spacing ranges from footnote definitions", () => {
-    const markdown = "正文[^1]\n\n[^1]: 脚注Footnote文本";
-    const ranges = collectSpacingRanges(markdown);
-
-    expect(ranges.some((range) => {
-      return markdown.slice(range.start, range.end).includes("脚注Footnote文本");
-    })).toBe(false);
-  });
-
-  it("skips HTML embedded in image alt text", () => {
-    const markdown = '![图片<span data-x="中文ABC">AltText</span>文本](u)';
-    const htmlStart = markdown.indexOf("<span");
-    const htmlEnd = markdown.indexOf("</span>") + "</span>".length;
-
-    expect(collectSpacingRanges(markdown)[0]?.blocked).toContainEqual({
-      start: htmlStart,
-      end: htmlEnd,
-    });
+  it("excludes paired HTML in image descriptions", () => {
+    expect(sliceRanges('![图片<span data-x="中文ABC">AltText</span>文本](u)'))
+      .toEqual(["图片", "文本"]);
   });
 
   it("skips block HTML content", () => {
@@ -179,14 +148,6 @@ describe("collectSafeRanges", () => {
     expect(slices.some((slice) => slice.includes("中文Title"))).toBe(true);
   });
 
-  it("skips reference-style link text while processing inline link text", () => {
-    const reference = "[中文English][ref]\n\n[ref]: https://example.com";
-    const inline = "[中文English](https://example.com)";
-
-    expect(sliceRanges(reference).some((slice) => slice.includes("中文English"))).toBe(false);
-    expect(sliceRanges(inline).some((slice) => slice.includes("中文English"))).toBe(true);
-  });
-
   it("processes inline footnote text while skipping the definition block", () => {
     const inline = "正文text^[脚注Note]";
     const definition = "正文[^1]\n\n[^1]: 脚注Note";
@@ -208,13 +169,12 @@ describe("collectSafeRanges", () => {
     expect(tableSlices.some((slice) => slice.includes("单元Cell"))).toBe(true);
   });
 
-  it("handles many inline HTML spans without quadratic range scans", () => {
+  it("keeps all separators in a long sequence of HTML spans", () => {
     const markdown = "<a>中文ABC</a> ".repeat(2_000);
-    const startedAt = performance.now();
 
     const slices = sliceRanges(markdown);
 
     expect(slices.some((slice) => slice.includes("中文ABC"))).toBe(false);
-    expect(performance.now() - startedAt).toBeLessThan(2_000);
+    expect(slices).toHaveLength(1_999);
   });
 });

@@ -18,7 +18,7 @@ const outputFormatErrorList = OUTPUT_FORMATS.join(", ");
 
 program
   .name("markdownlint-pangu")
-  .description("markdownlint wrapper with safe pangu spacing for Markdown")
+  .description("markdownlint wrapper with pangu spacing for Markdown")
   .option("-V, --version", "output the version number");
 
 program.on("option:version", () => {
